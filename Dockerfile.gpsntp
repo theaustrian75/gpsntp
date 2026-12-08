@@ -12,7 +12,8 @@ ENV NTP_DIRECTIVES="ratelimit\nrtcsync" \
     CHRONY_GID="${CHRONY_GID}"
 
 # Install chrony, GPS, PPS, and timezone support.
-# shadow >= 4.19 errors if usermod sets a UID or GID the account already has.
+# shadow >= 4.19 rejects usermod -u when that number is already a UID or a GID.
+# Alpine's users group is 100, so rewrite passwd instead of calling usermod.
 RUN apk upgrade --no-cache \
     && apk add --no-cache \
         bash \
@@ -30,7 +31,12 @@ RUN apk upgrade --no-cache \
         groupmod -g "${CHRONY_GID}" chrony; \
     fi \
     && if [ "$(id -u chrony)" != "${CHRONY_UID}" ]; then \
-        usermod -u "${CHRONY_UID}" chrony; \
+        if awk -F: -v uid="${CHRONY_UID}" '$3 == uid { found = 1 } END { exit !found }' /etc/passwd; then \
+            echo "UID ${CHRONY_UID} is already assigned" >&2; \
+            exit 1; \
+        fi; \
+        awk -F: -v user="chrony" -v uid="${CHRONY_UID}" 'BEGIN { OFS = ":" } $1 == user { $3 = uid } { print }' /etc/passwd > /tmp/passwd; \
+        cat /tmp/passwd > /etc/passwd; \
     fi \
     && if [ "$(id -g chrony)" != "${CHRONY_GID}" ]; then \
         usermod -g "${CHRONY_GID}" chrony; \
