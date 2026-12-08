@@ -11,7 +11,8 @@ ENV NTP_DIRECTIVES="ratelimit\nrtcsync" \
     CHRONY_UID="${CHRONY_UID}" \
     CHRONY_GID="${CHRONY_GID}"
 
-# Install chrony, GPS, PPS, and timezone support
+# Install chrony, GPS, PPS, and timezone support.
+# shadow >= 4.19 errors if usermod sets a UID or GID the account already has.
 RUN apk upgrade --no-cache \
     && apk add --no-cache \
         bash \
@@ -28,7 +29,12 @@ RUN apk upgrade --no-cache \
         '$3 == gid { found = 1 } END { exit !found }' /etc/group; then \
         groupmod -g "${CHRONY_GID}" chrony; \
     fi \
-    && usermod -u "${CHRONY_UID}" -g "${CHRONY_GID}" chrony \
+    && if [ "$(id -u chrony)" != "${CHRONY_UID}" ]; then \
+        usermod -u "${CHRONY_UID}" chrony; \
+    fi \
+    && if [ "$(id -g chrony)" != "${CHRONY_GID}" ]; then \
+        usermod -g "${CHRONY_GID}" chrony; \
+    fi \
     && test "$(id -u chrony)" = "${CHRONY_UID}" \
     && test "$(id -g chrony)" = "${CHRONY_GID}" \
     && addgroup nobody dialout \
